@@ -96,14 +96,6 @@
 					<exclude>**/application*.properties</exclude>
 				</excludes>
 			</resource>
-			<resource>
-				<directory>docs/datos</directory>
-				<targetPath>datos</targetPath>
-				<includes>
-					<include>Estaciones_Sistema_Metro.geojson</include>
-					<include>Lineas_Sistema_Metro.geojson</include>
-				</includes>
-			</resource>
 		</resources>
 		<plugins>
 			<plugin>

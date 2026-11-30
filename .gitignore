@@ -34,6 +34,5 @@ build/
 
 application-local.properties
 
-docs
 AGENTS.md
 opencode.json

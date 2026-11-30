@@ -43,20 +43,15 @@ public class ServicioTarifas {
 			if (linea == null || linea.isBlank()) throw new IllegalArgumentException("Línea inválida");
 			if (linea.equals(anterior)) continue;
 			String modo = modo(linea);
-			String modoAnterior = anterior.isEmpty() ? "" : modo(anterior);
 			if ("ARVI".equals(modo)) {
 				cobros.add(new Cobro("ARVI_GENERAL", arvi));
 				mascara = 0;
 			} else if ("DESCONOCIDO".equals(modo)) {
 				desconocida = true;
 			} else {
-				int bit = switch (modo) { case "METRO" -> 1; case "CABLE" -> 2; default -> 4; };
 				if (mascara == 0) cobros.add(new Cobro("RED_EVENTUAL", red));
-				// Dos cables distintos o volver a un modo anterior no están cubiertos
-				// por las combinaciones verificadas; no se inventa su tarifa.
-				if ((mascara & bit) != 0 && (!modo.equals(modoAnterior) || "CABLE".equals(modo)))
-					desconocida = true;
-				mascara |= bit;
+				// Los cables ordinarios comparten la tarifa de la red; Arví se cobra aparte.
+				mascara = 1;
 			}
 			anterior = linea;
 		}

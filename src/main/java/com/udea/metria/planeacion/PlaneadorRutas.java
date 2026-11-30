@@ -1,6 +1,10 @@
 package com.udea.metria.planeacion;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -34,22 +38,44 @@ public class PlaneadorRutas {
 	public record Geometria(String tipo, String linea, JsonNode geometria) {}
 	public record Opcion(List<String> etiquetas, double duracionMin, int transbordos,
 			BigDecimal tarifaAproximada, String moneda, List<Geometria> trazados, List<PasoViaje> pasos,
-			List<ServicioTarifas.Cobro> desgloseTarifa, String fuenteTarifa, String fechaRevisionTarifa) {}
+			List<ServicioTarifas.Cobro> desgloseTarifa, String fuenteTarifa, String fechaRevisionTarifa,
+			String claveRuta) {
+		public Opcion(List<String> etiquetas, double duracionMin, int transbordos,
+				BigDecimal tarifaAproximada, String moneda, List<Geometria> trazados, List<PasoViaje> pasos,
+				List<ServicioTarifas.Cobro> desgloseTarifa, String fuenteTarifa, String fechaRevisionTarifa) {
+			this(etiquetas, duracionMin, transbordos, tarifaAproximada, moneda, trazados, pasos,
+					desgloseTarifa, fuenteTarifa, fechaRevisionTarifa, null);
+		}
+	}
 	public record Resultado(String estado, List<Opcion> rutas) {}
+	public record Seleccion(Opcion opcion, List<SegmentoRuta> segmentos, double caminataFinalMin) {}
+	private record Calculo(Resultado resultado, List<Seleccion> selecciones) {}
 	private record Arista(String destino, String linea, double minutos, JsonNode geometria) {}
 	private record Paso(String desde, Arista arista) {}
 	private record Estado(String estacion, String ultimaLinea, int mascara, boolean tarifaDesconocida) {}
 	private record Camino(Estado estado, List<Paso> pasos, List<SegmentoRuta> segmentos) {}
 
 	public Resultado planear(Solicitud solicitud) {
+		return calcular(solicitud).resultado();
+	}
+
+	public Seleccion seleccionar(Solicitud solicitud, String etiqueta, String claveRuta) {
+		if (etiqueta == null || claveRuta == null || !claveRuta.matches("[0-9a-f]{64}"))
+			throw new IllegalArgumentException("Selección inválida");
+		return calcular(solicitud).selecciones().stream()
+				.filter(s -> s.opcion().etiquetas().contains(etiqueta) && claveRuta.equals(s.opcion().claveRuta()))
+				.findFirst().orElseThrow(() -> new IllegalArgumentException("La ruta cambió; vuelva a planear"));
+	}
+
+	private Calculo calcular(Solicitud solicitud) {
 		if (solicitud == null) throw new IllegalArgumentException("Solicitud inválida");
 		var origen = acceso(solicitud.origen());
 		var destino = acceso(solicitud.destino());
-		if (origen == null || destino == null) return new Resultado("FUERA_DE_COBERTURA", List.of());
+		if (origen == null || destino == null) return new Calculo(new Resultado("FUERA_DE_COBERTURA", List.of()), List.of());
 		if (origen.id().equals(destino.id()) || red.transbordos().stream().anyMatch(t ->
 				(t.a().equals(origen.id()) && t.b().equals(destino.id()))
 				|| (t.b().equals(origen.id()) && t.a().equals(destino.id())))) {
-			return new Resultado("MISMA_ESTACION", List.of());
+			return new Calculo(new Resultado("MISMA_ESTACION", List.of()), List.of());
 		}
 
 		Map<String, List<Arista>> grafo = grafo();
@@ -62,10 +88,11 @@ public class PlaneadorRutas {
 			caminos.putIfAbsent(clave, mejor);
 			etiquetas.computeIfAbsent(clave, k -> new ArrayList<>()).add(criterio.etiqueta());
 		}
-		if (caminos.isEmpty()) return new Resultado("SIN_RUTA", List.of());
+		if (caminos.isEmpty()) return new Calculo(new Resultado("SIN_RUTA", List.of()), List.of());
 		var estaciones = red.estacionesRuta();
 		Idioma idioma = solicitud.idioma() == null ? Idioma.ES : solicitud.idioma();
 		List<Opcion> opciones = new ArrayList<>();
+		List<Seleccion> selecciones = new ArrayList<>();
 		for (var entrada : caminos.entrySet()) {
 			Camino camino = entrada.getValue();
 			Ruta ruta = ruta(camino);
@@ -84,12 +111,23 @@ public class PlaneadorRutas {
 			instrucciones.addAll(ruta.generarPasos(estaciones, idioma));
 			if ("DIRECCION".equals(solicitud.destino().tipo()) && destino.distancia() >= 0.01)
 				instrucciones.add(PasoViaje.caminar(destino.nombre(), destino.distancia(), false, idioma));
-			opciones.add(new Opcion(List.copyOf(etiquetas.get(entrada.getKey())),
+			Opcion opcion = new Opcion(List.copyOf(etiquetas.get(entrada.getKey())),
 					Math.ceil(ruta.calcularDuracionTotal() + caminata), ruta.contarTransbordos(),
 					ruta.tarifaAproximada(), ServicioTarifas.MONEDA, List.copyOf(trazados), List.copyOf(instrucciones),
-					estimacion.desglose(), tarifas.fuente(), tarifas.fechaRevision()));
+					estimacion.desglose(), tarifas.fuente(), tarifas.fechaRevision(), huella(entrada.getKey()));
+			opciones.add(opcion);
+			selecciones.add(new Seleccion(opcion, List.copyOf(camino.segmentos()), destino.distancia() * 60 / 4000));
 		}
-		return new Resultado("OK", List.copyOf(opciones));
+		return new Calculo(new Resultado("OK", List.copyOf(opciones)), List.copyOf(selecciones));
+	}
+
+	private static String huella(String clave) {
+		try {
+			return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+					.digest(clave.getBytes(StandardCharsets.UTF_8)));
+		} catch (NoSuchAlgorithmException e) {
+			throw new IllegalStateException(e);
+		}
 	}
 
 	private RedTransporte.Acceso acceso(LugarEntrada lugar) {

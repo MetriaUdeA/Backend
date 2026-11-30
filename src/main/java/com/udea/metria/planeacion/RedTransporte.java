@@ -97,10 +97,98 @@ public class RedTransporte {
 				rs.getString(3), rs.getInt(4)));
 	}
 
+	/** Distancias sobre el trazado proyectado, en el orden de estaciones de la red. */
+	public List<EstacionSimulacion> estacionesSimulacion() {
+		return jdbc.query("""
+				SELECT l.id, l.duracion_min, e.id estacion_id, e.nombre,
+				  public.ST_Length(public.ST_Transform(l.trazado, 3116)) longitud,
+				  public.ST_LineLocatePoint(public.ST_Transform(l.trazado, 3116),
+				    public.ST_Transform(e.coordenada, 3116)) fraccion
+				FROM metria.linea_ruta l
+				JOIN metria.linea_estacion le ON le.linea_id = l.id
+				JOIN metria.estacion e ON e.id = le.estacion_id
+				ORDER BY l.id, le.posicion
+				""", (rs, n) -> new EstacionSimulacion(rs.getString("id"), rs.getDouble("duracion_min"),
+				rs.getString("estacion_id"), rs.getString("nombre"), rs.getDouble("longitud"),
+				rs.getDouble("fraccion")));
+	}
+
+	/** Calcula la coordenada en PostGIS; la fracción corresponde al trazado proyectado. */
+	public CoordenadaSimulacion posicionSimulada(String linea, double fraccion) {
+		return jdbc.queryForObject("""
+				SELECT public.ST_Y(punto) latitud, public.ST_X(punto) longitud FROM (
+				  SELECT public.ST_Transform(public.ST_LineInterpolatePoint(
+				    public.ST_Transform(trazado, 3116), ?), 4326) punto
+				  FROM metria.linea_ruta WHERE id = ?
+				) p
+				""", (rs, n) -> new CoordenadaSimulacion(rs.getDouble("latitud"),
+				rs.getDouble("longitud")), fraccion, linea);
+	}
+
+	/** Resuelve una flota en una sola consulta, conservando el orden de entrada. */
+	public List<CoordenadaSimulacion> posicionesSimuladas(List<PuntoSimulacion> puntos) {
+		if (puntos.isEmpty()) return List.of();
+		String valores = String.join(",", java.util.Collections.nCopies(puntos.size(), "(?::integer, ?::text, ?::float8)"));
+		List<Object> parametros = new java.util.ArrayList<>();
+		for (int i = 0; i < puntos.size(); i++) {
+			parametros.add(i);
+			parametros.add(puntos.get(i).linea());
+			parametros.add(puntos.get(i).fraccion());
+		}
+		List<CoordenadaSimulacion> resultado = jdbc.query("""
+				SELECT public.ST_Y(punto) latitud, public.ST_X(punto) longitud FROM (
+				  SELECT v.orden, public.ST_Transform(public.ST_LineInterpolatePoint(
+				    public.ST_Transform(l.trazado, 3116), v.fraccion), 4326) punto
+				  FROM (VALUES
+				""" + valores + """
+				  ) AS v(orden, linea, fraccion)
+				  JOIN metria.linea_ruta l ON l.id = v.linea
+				) p ORDER BY orden
+				""", (rs, n) -> new CoordenadaSimulacion(rs.getDouble("latitud"), rs.getDouble("longitud")),
+				parametros.toArray());
+		if (resultado.size() != puntos.size()) throw new IllegalStateException("Faltan trazados de vehículos");
+		return resultado;
+	}
+
+	public double fraccionSimulada(String linea, double latitud, double longitud) {
+		return jdbc.queryForObject("""
+				SELECT public.ST_LineLocatePoint(public.ST_Transform(trazado, 3116),
+				  public.ST_Transform(public.ST_SetSRID(public.ST_MakePoint(?, ?), 4326), 3116))
+				FROM metria.linea_ruta WHERE id = ?
+				""", Double.class, longitud, latitud, linea);
+	}
+
+	public List<Double> fraccionesSimuladas(String linea, List<CoordenadaSimulacion> puntos) {
+		if (puntos.isEmpty()) return List.of();
+		String valores = String.join(",", java.util.Collections.nCopies(puntos.size(), "(?::integer, ?::float8, ?::float8)"));
+		List<Object> parametros = new java.util.ArrayList<>();
+		for (int i = 0; i < puntos.size(); i++) {
+			parametros.add(i);
+			parametros.add(puntos.get(i).longitud());
+			parametros.add(puntos.get(i).latitud());
+		}
+		parametros.add(linea);
+		List<Double> resultado = jdbc.query("""
+				SELECT public.ST_LineLocatePoint(public.ST_Transform(l.trazado, 3116),
+				  public.ST_Transform(public.ST_SetSRID(public.ST_MakePoint(v.lon, v.lat), 4326), 3116)) fraccion
+				FROM (VALUES
+				""" + valores + """
+				) AS v(orden, lon, lat)
+				JOIN metria.linea_ruta l ON l.id = ?
+				ORDER BY v.orden
+				""", (rs, n) -> rs.getDouble("fraccion"), parametros.toArray());
+		if (resultado.size() != puntos.size()) throw new IllegalStateException("Falta trazado de línea");
+		return resultado;
+	}
+
 	public record Acceso(String id, String nombre, String linea, double latitud, double longitud, double distancia) {}
 	public record Conexion(String linea, String inicio, String fin, double duracion, String geometria) {}
 	public record Transbordo(String a, String b) {}
 	public record EstacionRuta(String linea, String id, String nombre, int posicion) {}
+	public record EstacionSimulacion(String linea, double duracionMin, String id, String nombre,
+			double longitudMetros, double fraccion) {}
+	public record CoordenadaSimulacion(double latitud, double longitud) {}
+	public record PuntoSimulacion(String linea, double fraccion) {}
 
 	private static String validar(String texto, int limite) {
 		if (texto == null) {

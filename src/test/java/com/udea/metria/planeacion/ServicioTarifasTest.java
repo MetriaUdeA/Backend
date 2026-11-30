@@ -34,7 +34,11 @@ class ServicioTarifasTest {
 		assertEquals(new BigDecimal("31100"), servicio.calcular(List.of("L", "K", "A")));
 		assertEquals(List.of("RED_EVENTUAL", "ARVI_GENERAL"), servicio.estimar(List.of("K", "L"))
 				.desglose().stream().map(ServicioTarifas.Cobro::tipo).toList());
-		assertNull(servicio.calcular(List.of("K", "A", "J")));
+		assertEquals(new BigDecimal("4400"), servicio.calcular(List.of("K", "A", "J")));
+		assertEquals(new BigDecimal("31100"), servicio.calcular(List.of("J", "A", "K", "L")));
+		assertEquals(new BigDecimal("31100"), servicio.calcular(List.of("L", "K", "A", "J")));
+		assertEquals(List.of("RED_EVENTUAL"), servicio.estimar(List.of("K", "A", "J"))
+				.desglose().stream().map(ServicioTarifas.Cobro::tipo).toList());
 	}
 
 	@Test

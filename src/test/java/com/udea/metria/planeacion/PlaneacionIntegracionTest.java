@@ -156,7 +156,9 @@ class PlaneacionIntegracionTest {
 				{"metro-40", "metro-29", "26700", "ARVI_GENERAL"},
 				{"metro-29", "metro-40", "26700", "ARVI_GENERAL"},
 				{"metro-22", "metro-29", "31100", "RED_EVENTUAL"},
-				{"metro-29", "metro-22", "31100", "ARVI_GENERAL"}}) {
+				{"metro-29", "metro-22", "31100", "ARVI_GENERAL"},
+				{"metro-35", "metro-29", "31100", "RED_EVENTUAL"},
+				{"metro-29", "metro-35", "31100", "ARVI_GENERAL"}}) {
 			mvc.perform(post("/api/planeacion/rutas").contentType("application/json").content("""
 					{"origen":{"tipo":"ESTACION","id":"%s"},"destino":{"tipo":"ESTACION","id":"%s"}}
 					""".formatted(caso[0], caso[1])))
@@ -167,14 +169,21 @@ class PlaneacionIntegracionTest {
 	}
 
 	@Test
-	void conservaRutaSinPrecioCuandoCombinaDosCables() throws Exception {
+	void calculaUnaTarifaParaDosCablesEnAmbosSentidos() throws Exception {
 		mvc.perform(post("/api/planeacion/rutas").contentType("application/json").content("""
 				{"origen":{"tipo":"ESTACION","id":"metro-30"},"destino":{"tipo":"ESTACION","id":"metro-35"}}
 				"""))
 				.andExpect(status().isOk()).andExpect(jsonPath("$.estado").value("OK"))
-				.andExpect(jsonPath("$.rutas[0].tarifaAproximada").value(nullValue()))
-				.andExpect(jsonPath("$.rutas[0].desgloseTarifa").isEmpty())
+				.andExpect(jsonPath("$.rutas[0].tarifaAproximada").value(4400))
+				.andExpect(jsonPath("$.rutas[0].desgloseTarifa.length()").value(1))
+				.andExpect(jsonPath("$.rutas[0].desgloseTarifa[0].tipo").value("RED_EVENTUAL"))
 				.andExpect(jsonPath("$.rutas[0].pasos").isNotEmpty());
+		mvc.perform(post("/api/planeacion/rutas").contentType("application/json").content("""
+				{"origen":{"tipo":"ESTACION","id":"metro-35"},"destino":{"tipo":"ESTACION","id":"metro-30"}}
+				"""))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.estado").value("OK"))
+				.andExpect(jsonPath("$.rutas[0].tarifaAproximada").value(4400))
+				.andExpect(jsonPath("$.rutas[0].desgloseTarifa.length()").value(1));
 	}
 
 	@Test

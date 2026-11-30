@@ -90,7 +90,7 @@ class PlaneadorRutasTest {
 				new RedTransporte.Conexion("A", "a", "f", 20, GEOMETRIA),
 				new RedTransporte.Conexion("K", "a", "b", 1, GEOMETRIA),
 				new RedTransporte.Conexion("A", "c", "d", 1, GEOMETRIA),
-				new RedTransporte.Conexion("J", "e", "f", 1, GEOMETRIA)));
+				new RedTransporte.Conexion("X", "e", "f", 1, GEOMETRIA)));
 		when(red.transbordos()).thenReturn(List.of(new RedTransporte.Transbordo("b", "c"),
 				new RedTransporte.Transbordo("d", "e")));
 		when(red.estacionesRuta()).thenReturn(List.of(
@@ -98,9 +98,9 @@ class PlaneadorRutasTest {
 				new RedTransporte.EstacionRuta("K", "b", "B", 2),
 				new RedTransporte.EstacionRuta("A", "c", "C", 2),
 				new RedTransporte.EstacionRuta("A", "d", "D", 3),
-				new RedTransporte.EstacionRuta("J", "e", "E", 1),
+				new RedTransporte.EstacionRuta("X", "e", "E", 1),
 				new RedTransporte.EstacionRuta("A", "f", "F", 4),
-				new RedTransporte.EstacionRuta("J", "j-fin", "F", 2)));
+				new RedTransporte.EstacionRuta("X", "j-fin", "F", 2)));
 		var rutas = planeador.planear(new PlaneadorRutas.Solicitud(estacion("a"), estacion("f"))).rutas();
 		var economica = rutas.stream().filter(r -> r.etiquetas().contains("MAS_ECONOMICA")).findFirst().orElseThrow();
 		var rapida = rutas.stream().filter(r -> r.etiquetas().contains("MAS_RAPIDA")).findFirst().orElseThrow();
